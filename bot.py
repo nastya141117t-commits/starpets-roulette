@@ -4,6 +4,7 @@ from aiogram import Bot, Dispatcher, types
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.filters import Command
 import pytz
+from aiohttp import web
 
 TOKEN = "8981135951:AAEUDtYHmGhVUbmNHKVbItcxSpB50Gsz3mU"
 ADMIN_ID = 5145683630
@@ -18,6 +19,7 @@ TIMEZONE = pytz.timezone("Europe/Moscow")
 bot = Bot(token=TOKEN)
 dp = Dispatcher()
 
+# ===== РАБОТА С ДАННЫМИ =====
 def load_data():
     if os.path.exists(DATA_FILE):
         with open(DATA_FILE, "r", encoding="utf-8") as f:
@@ -105,9 +107,10 @@ def check_achievements(user_id, total_spins):
 
 def is_vote_active():
     now = datetime.now(TIMEZONE)
-    weekday = now.weekday()  # 0 = понедельник, 4 = пятница, 6 = воскресенье
-    return weekday in [4, 5, 6]  # Пятница, Суббота, Воскресенье
+    weekday = now.weekday()
+    return weekday in [4, 5, 6]
 
+# ===== СПИСОК НАГРАД =====
 MM2_PRIZES = [
     {"name": "🔪 Eternal", "value": 10}, {"name": "🔪 Luger", "value": 15}, {"name": "🔪 Heat", "value": 10},
     {"name": "🔪 Shark", "value": 9}, {"name": "🔪 Tides", "value": 9}, {"name": "🔪 Flames", "value": 9},
@@ -151,6 +154,7 @@ def generate_prizes():
     random.shuffle(items)
     return items
 
+# ===== ГЛАВНОЕ МЕНЮ =====
 def get_main_keyboard():
     keyboard = [
         [InlineKeyboardButton(text="🎰 Крутить рулетку", callback_data="spin")],
@@ -160,13 +164,14 @@ def get_main_keyboard():
         [InlineKeyboardButton(text="🎁 Мои фриспины", callback_data="profile")],
         [InlineKeyboardButton(text="🔄 Трейды", callback_data="trade")],
         [InlineKeyboardButton(text="🏆 Лидерборд", callback_data="leaderboard")],
-        [InlineKeyboardButton(text="🎯 Угадайка", callback_data="hunt")],
+        [InlineKeyboardButton(text="🎯 Охота", callback_data="hunt")],
         [InlineKeyboardButton(text="🎨 Сменить тему", callback_data="theme")]
     ]
     if is_vote_active():
         keyboard.append([InlineKeyboardButton(text="🗳️ Голосование", callback_data="vote")])
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
+# ===== ОБРАБОТЧИКИ КОМАНД =====
 @dp.message(Command("start"))
 async def start(message: types.Message):
     user_id = message.from_user.id
@@ -193,7 +198,7 @@ async def start(message: types.Message):
     bot_username = me.username
     keyboard = get_main_keyboard()
     await message.answer(
-        f"🔥 **Добро пожаловать в Рулетку от StarPets!**\n\n🎁 Крути рулетку, выигрывай крутые годли и петов!\n💰 Получай фриспины за приглашённых друзей!\n\n📌 Твой реферальный код: `{ref_code}`\n🔗 Ссылка: `https://t.me/{bot_username}?start={ref_code}`",
+        f"🔥 **Добро пожаловать в StarPets Roulette!**\n\n🎁 Крути рулетку, выигрывай крутые ножи, пушки и петов!\n💰 Получай фриспины за приглашённых друзей!\n\n📌 Твой реферальный код: `{ref_code}`\n🔗 Ссылка: `https://t.me/{bot_username}?start={ref_code}`",
         reply_markup=keyboard,
         parse_mode="Markdown"
     )
@@ -204,7 +209,7 @@ async def back_to_menu(callback: types.CallbackQuery):
     user = get_user_data(user_id)
     ref_code = user.get("ref_code", "Нет кода")
     keyboard = get_main_keyboard()
-    await callback.message.edit_text(f"🔥 **Рулетка от StarPets**\n\n🎁 Твой реферальный код: `{ref_code}`", reply_markup=keyboard, parse_mode="Markdown")
+    await callback.message.edit_text(f"🔥 **StarPets Roulette**\n\n🎁 Твой реферальный код: `{ref_code}`", reply_markup=keyboard, parse_mode="Markdown")
 
 @dp.callback_query(lambda c: c.data == "rules")
 async def show_rules(callback: types.CallbackQuery):
@@ -353,6 +358,7 @@ async def show_leaderboard(callback: types.CallbackQuery):
     keyboard = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔙 Назад", callback_data="back")]])
     await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="Markdown")
 
+# ===== ОХОТА НА СОКРОВИЩА =====
 HUNT_QUESTIONS = [
     {"q": "У какого ножа самое длинное лезвие?", "a": "log chopper"},
     {"q": "Какой пет летает и имеет огненный хвост?", "a": "phoenix"},
@@ -383,16 +389,18 @@ async def handle_hunt_answer(message: types.Message):
     else:
         await message.answer("❌ Неправильно! Попробуй ещё раз в другой раз.")
 
+# ===== ГОЛОСОВАНИЕ =====
+VOTE_OPTIONS = [
+    {"id": "double", "name": "⚡ Удвоение шансов"},
+    {"id": "free", "name": "🎁 Бесплатный фриспин всем"},
+    {"id": "jackpot", "name": "💰 Джекпот-час"}
+]
+
 @dp.callback_query(lambda c: c.data == "vote")
 async def show_vote(callback: types.CallbackQuery):
     if not is_vote_active():
         await callback.answer("❌ Голосование доступно только с пятницы по воскресенье!", show_alert=True)
         return
-    VOTE_OPTIONS = [
-        {"id": "double", "name": "⚡ Удвоение шансов"},
-        {"id": "free", "name": "🎁 Бесплатный фриспин всем"},
-        {"id": "jackpot", "name": "💰 Джекпот-час"}
-    ]
     keyboard_buttons = []
     for opt in VOTE_OPTIONS:
         keyboard_buttons.append([InlineKeyboardButton(text=opt["name"], callback_data=f"vote_{opt['id']}")])
@@ -512,14 +520,7 @@ async def send_notifications():
                 except:
                     pass
 
-async def main():
-    me = await bot.get_me()
-    print(f"🚀 StarPets Roulette Bot запущен!\n🔗 Бот: @{me.username}\n📌 Админ-панель: /admin")
-    asyncio.create_task(send_notifications())
-    await dp.start_polling(bot)
-
-from aiohttp import web
-
+# ===== ВЕБ-СЕРВЕР ДЛЯ RENDER =====
 async def health_check(request):
     return web.Response(text="Бот работает!", status=200)
 
@@ -532,6 +533,7 @@ async def start_web():
     await site.start()
     print("🌐 Веб-сервер запущен на порту 10000")
 
+# ===== ЗАПУСК =====
 async def main():
     await start_web()
     me = await bot.get_me()
